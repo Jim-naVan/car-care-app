@@ -17,6 +17,26 @@ const STARTERS = [
 ].map(([name, miles, months]) => ({ name, kind: 'service', miles, months, lead: 14 }))
   .concat(['Registration', 'State inspection', 'Insurance'].map(name => ({ name, kind: 'expiry', miles: 0, months: 12, lead: 30, due: '' })));
 
+const HOME_STARTERS = [
+  ['Water filter', 6], ['Refrigerator water filter', 6], ['Septic or sewer cleaning', 36], ['Heating and AC filter', 3], ['Heating service', 12], ['AC service', 12],
+  ['Water heater flush', 12], ['Smoke and CO alarm batteries', 12], ['Gutter cleaning', 6], ['Dryer vent cleaning', 12], ['Chimney cleaning', 12], ['Pest control', 3],
+].map(([name, months]) => ({ name, kind: 'service', miles: 0, months, lead: 14 }))
+  .concat([{ name: 'Home insurance', kind: 'expiry', miles: 0, months: 12, lead: 30, due: '' }]);
+const isHome = c => c.type === 'home';
+function addHome(d, name, newId) {
+  const id = newId();
+  d.cars.push({ id, type: 'home', name });
+  d.items.push(...HOME_STARTERS.map(s => ({ ...s, id: newId(), carId: id })));
+  return id;
+}
+// Data from before household tasks existed gets a Home section once. Nothing else is touched.
+function upgrade(d, newId) {
+  if (!(d.version >= 2)) { if (!d.cars.some(isHome)) addHome(d, 'Home', newId); d.version = 2; }
+  return d;
+}
+// A task repeated every few days must not count as "due soon" the moment it is done.
+const leadOf = item => item.days ? Math.min(item.lead, Math.floor(item.days / 2)) : item.lead;
+
 const newest = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.miles || 0) - (a.miles || 0);
 
 // Works out when an item is due. Mileage limits become an estimated date from the miles driven per month.
@@ -26,6 +46,7 @@ function dueInfo(item, logs, car, today) {
   if (item.kind === 'expiry') due = item.due || null;
   else if (last) {
     if (item.months) due = addMonths(last.date, item.months);
+    if (item.days) { const d = addDays(last.date, item.days); if (!due || d < due) due = d; }
     if (item.miles && last.miles != null) {
       dueMiles = last.miles + item.miles;
       if (car.odo != null) {
@@ -41,17 +62,17 @@ function dueInfo(item, logs, car, today) {
   if (!due) return { state: last && dueMiles != null ? 'ok' : 'unset', due, dueMiles, estimated, last, days: null };
   const days = daysBetween(today, due);
   // An estimate that has passed is a prompt to check the mileage, not proof that it is overdue.
-  const state = milesReached || (days < 0 && !estimated) ? 'overdue' : days <= item.lead ? 'soon' : 'ok';
+  const state = milesReached || (days < 0 && !estimated) ? 'overdue' : days <= leadOf(item) ? 'soon' : 'ok';
   return { state, due, dueMiles, estimated, milesReached, last, days };
 }
 
 function reminderPlan(item, car, info, today, dateText) {
-  const tomorrow = addDays(today, 1), early = addDays(info.due, -item.lead);
+  const tomorrow = addDays(today, 1), lead = leadOf(item), early = addDays(info.due, -lead);
   const verb = item.kind === 'expiry' ? 'expires' : info.estimated ? 'due around' : 'due';
   return {
     title: `${car.name}: ${item.name} ${verb} ${dateText(info.due)}`,
-    details: (info.dueMiles != null ? `Due at ${info.dueMiles.toLocaleString('en-US')} miles. ` : '') + 'From your Car Care app.',
-    first: early >= tomorrow ? early : tomorrow, event: info.due >= tomorrow ? info.due : tomorrow, early: early >= tomorrow && item.lead > 0,
+    details: (info.dueMiles != null ? `Due at ${info.dueMiles.toLocaleString('en-US')} miles. ` : '') + 'From your Home & Car Care app.',
+    first: early >= tomorrow ? early : tomorrow, event: info.due >= tomorrow ? info.due : tomorrow, early: early >= tomorrow && lead > 0, lead,
   };
 }
 const compact = s => s.replace(/-/g, '');
@@ -65,12 +86,12 @@ function makeICS(p, item, uid, now = new Date()) {
   const fold = line => { let out = '', size = 0; for (const c of line) { const n = new TextEncoder().encode(c).length; if (size + n > 74) { out += '\r\n '; size = 1; } out += c; size += n; } return out; };
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Car Care//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT', `UID:${uid}@car-care`,
     `DTSTAMP:${now.toISOString().replace(/[-:]|\.\d+/g, '')}`, `DTSTART:${compact(p.event)}T090000`, `DTEND:${compact(p.event)}T093000`,
-    `SUMMARY:${esc(p.title)}`, `DESCRIPTION:${esc(p.details)}`, ...alarm('PT0S'), ...(p.early ? alarm(`-P${item.lead}D`) : []), 'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
+    `SUMMARY:${esc(p.title)}`, `DESCRIPTION:${esc(p.details)}`, ...alarm('PT0S'), ...(p.early ? alarm(`-P${p.lead}D`) : []), 'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
 }
 function toCSV(data) {
   const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
   const name = (list, id) => list.find(x => x.id === id)?.name;
-  return '\uFEFF' + [['Date', 'Car', 'Item', 'Miles', 'Cost', 'Notes'], ...[...data.logs].sort(newest).map(l =>
+  return '\uFEFF' + [['Date', 'For', 'Item', 'Miles', 'Cost', 'Notes'], ...[...data.logs].sort(newest).map(l =>
     [l.date, name(data.cars, l.carId), l.name, l.miles, l.cost, l.note])].map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
 }
 function readBackup(text) {
@@ -79,10 +100,10 @@ function readBackup(text) {
   if (d?.format !== 'car-care-backup' || ![d.cars, d.items, d.logs].every(Array.isArray)) bad();
   const num = n => n == null || (Number.isFinite(n) && n >= 0), str = s => typeof s === 'string';
   const cars = new Set(d.cars.map(c => c.id)), items = new Set(d.items.map(i => i.id));
-  const good = d.cars.length && d.cars.every(c => str(c.id) && str(c.name) && num(c.odo) && num(c.perMonth) && (c.odo == null || validDate(c.odoDate)))
-    && d.items.every(i => str(i.id) && str(i.name) && cars.has(i.carId) && ['service', 'expiry'].includes(i.kind) && [i.miles, i.months, i.lead].every(n => Number.isInteger(n) && n >= 0) && (!i.due || validDate(i.due)))
+  const good = d.cars.length && d.cars.every(c => str(c.id) && str(c.name) && [undefined, 'car', 'home'].includes(c.type) && (isHome(c) || (c.odo != null && c.perMonth != null)) && num(c.odo) && num(c.perMonth) && (c.odo == null || validDate(c.odoDate)))
+    && d.items.every(i => str(i.id) && str(i.name) && cars.has(i.carId) && ['service', 'expiry'].includes(i.kind) && [i.miles, i.months, i.lead].every(n => Number.isInteger(n) && n >= 0) && (!i.due || validDate(i.due)) && (i.days == null || (Number.isInteger(i.days) && i.days >= 0)))
     && d.logs.every(l => str(l.id) && str(l.name) && cars.has(l.carId) && items.has(l.itemId) && validDate(l.date) && num(l.miles) && num(l.cost));
   if (!good) throw new Error('That backup is damaged, so nothing was changed.');
-  return { cars: d.cars, items: d.items, logs: d.logs };
+  return { version: d.version, cars: d.cars, items: d.items, logs: d.logs };
 }
-if (typeof module !== 'undefined') module.exports = { iso, validDate, addDays, addMonths, daysBetween, STARTERS, dueInfo, reminderPlan, googleURL, makeICS, toCSV, readBackup };
+if (typeof module !== 'undefined') module.exports = { iso, validDate, addDays, addMonths, daysBetween, STARTERS, dueInfo, reminderPlan, googleURL, makeICS, toCSV, readBackup, upgrade, addHome, HOME_STARTERS, isHome };
