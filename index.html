@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Car Care</title>
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Car Care">
+<meta name="theme-color" content="#f5f6f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0f0e" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <p id="problem" class="problem" role="alert" hidden></p>
+  <div id="cars" class="tabs"></div>
+  <section id="car" class="card"></section>
+  <section class="card"><h2>What’s due</h2><div id="due"></div></section>
+  <section class="card"><h2>Not set up yet</h2><p class="muted top">Tap one to enter when it was last done or when it expires.</p><div id="unset"></div><button id="add-item">Add another item</button></section>
+  <section class="card"><h2>History</h2><div id="history"></div></section>
+  <section class="card"><h2>Backup</h2>
+    <p class="muted top">Your records are stored only on this device. Deleting the app deletes them, so save a backup now and then.</p>
+    <div class="row"><button id="backup">Save backup</button><button id="restore">Restore</button></div>
+    <div class="row"><button id="csv">Export history as CSV</button></div>
+    <input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden>
+  </section>
+  <p class="muted">Starting intervals are common estimates. Your owner’s manual has the right ones for your car.</p>
+</main>
+<dialog id="dialog"></dialog>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

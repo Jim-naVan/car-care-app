@@ -1,0 +1,4 @@
+*.csv
+car-care-backup-*
+*.ics
+.DS_Store

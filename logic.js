@@ -1,0 +1,88 @@
+// Pure date, schedule and file logic. Dates are "YYYY-MM-DD" text in local time.
+const p2 = n => String(n).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+const toDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+const validDate = s => typeof s === 'string' && /^(19|20)\d\d-\d\d-\d\d$/.test(s) && iso(toDate(s)) === s;
+const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
+const daysBetween = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
+function addMonths(s, n) {
+  const [y, m, d] = s.split('-').map(Number), last = new Date(y, m + n, 0).getDate();
+  return iso(new Date(y, m - 1 + n, Math.min(d, last), 12));
+}
+
+const STARTERS = [
+  ['Oil and filter change', 5000, 6], ['Tire rotation', 5000, 6], ['Engine air filter', 15000, 12], ['Cabin air filter', 15000, 12],
+  ['Brake inspection', 12000, 12], ['Brake pads', 40000, 0], ['Brake fluid', 0, 36], ['Wiper blades', 0, 12], ['Battery', 0, 48],
+  ['Coolant', 60000, 60], ['Transmission fluid', 60000, 0], ['Spark plugs', 60000, 0],
+].map(([name, miles, months]) => ({ name, kind: 'service', miles, months, lead: 14 }))
+  .concat(['Registration', 'State inspection', 'Insurance'].map(name => ({ name, kind: 'expiry', miles: 0, months: 12, lead: 30, due: '' })));
+
+const newest = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.miles || 0) - (a.miles || 0);
+
+// Works out when an item is due. Mileage limits become an estimated date from the miles driven per month.
+function dueInfo(item, logs, car, today) {
+  const last = logs.filter(l => l.itemId === item.id).sort(newest)[0] || null;
+  let due = null, dueMiles = null, estimated = false, milesReached = false;
+  if (item.kind === 'expiry') due = item.due || null;
+  else if (last) {
+    if (item.months) due = addMonths(last.date, item.months);
+    if (item.miles && last.miles != null) {
+      dueMiles = last.miles + item.miles;
+      if (car.odo != null) {
+        milesReached = car.odo >= dueMiles;
+        if (milesReached) { due = due && due < today ? due : today; }
+        else if (car.perMonth > 0) {
+          const days = Math.min(36500, Math.floor((dueMiles - car.odo) / car.perMonth * 30.44)), est = addDays(car.odoDate, days);
+          if (!due || est < due) { due = est; estimated = true; }
+        }
+      }
+    }
+  }
+  if (!due) return { state: last && dueMiles != null ? 'ok' : 'unset', due, dueMiles, estimated, last, days: null };
+  const days = daysBetween(today, due);
+  // An estimate that has passed is a prompt to check the mileage, not proof that it is overdue.
+  const state = milesReached || (days < 0 && !estimated) ? 'overdue' : days <= item.lead ? 'soon' : 'ok';
+  return { state, due, dueMiles, estimated, milesReached, last, days };
+}
+
+function reminderPlan(item, car, info, today, dateText) {
+  const tomorrow = addDays(today, 1), early = addDays(info.due, -item.lead);
+  const verb = item.kind === 'expiry' ? 'expires' : info.estimated ? 'due around' : 'due';
+  return {
+    title: `${car.name}: ${item.name} ${verb} ${dateText(info.due)}`,
+    details: (info.dueMiles != null ? `Due at ${info.dueMiles.toLocaleString('en-US')} miles. ` : '') + 'From your Car Care app.',
+    first: early >= tomorrow ? early : tomorrow, event: info.due >= tomorrow ? info.due : tomorrow, early: early >= tomorrow && item.lead > 0,
+  };
+}
+const compact = s => s.replace(/-/g, '');
+function googleURL(p) {
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: p.title, details: p.details, dates: `${compact(p.first)}T090000/${compact(p.first)}T093000` });
+  return 'https://calendar.google.com/calendar/render?' + q;
+}
+function makeICS(p, item, uid, now = new Date()) {
+  const esc = s => s.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n');
+  const alarm = t => ['BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(p.title)}`, `TRIGGER:${t}`, 'END:VALARM'];
+  const fold = line => { let out = '', size = 0; for (const c of line) { const n = new TextEncoder().encode(c).length; if (size + n > 74) { out += '\r\n '; size = 1; } out += c; size += n; } return out; };
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Car Care//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT', `UID:${uid}@car-care`,
+    `DTSTAMP:${now.toISOString().replace(/[-:]|\.\d+/g, '')}`, `DTSTART:${compact(p.event)}T090000`, `DTEND:${compact(p.event)}T093000`,
+    `SUMMARY:${esc(p.title)}`, `DESCRIPTION:${esc(p.details)}`, ...alarm('PT0S'), ...(p.early ? alarm(`-P${item.lead}D`) : []), 'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\r\n') + '\r\n';
+}
+function toCSV(data) {
+  const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
+  const name = (list, id) => list.find(x => x.id === id)?.name;
+  return '\uFEFF' + [['Date', 'Car', 'Item', 'Miles', 'Cost', 'Notes'], ...[...data.logs].sort(newest).map(l =>
+    [l.date, name(data.cars, l.carId), l.name, l.miles, l.cost, l.note])].map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
+}
+function readBackup(text) {
+  const bad = () => { throw new Error('That file isn’t a backup from this app.'); };
+  let d; try { d = JSON.parse(text); } catch { bad(); }
+  if (d?.format !== 'car-care-backup' || ![d.cars, d.items, d.logs].every(Array.isArray)) bad();
+  const num = n => n == null || (Number.isFinite(n) && n >= 0), str = s => typeof s === 'string';
+  const cars = new Set(d.cars.map(c => c.id)), items = new Set(d.items.map(i => i.id));
+  const good = d.cars.length && d.cars.every(c => str(c.id) && str(c.name) && num(c.odo) && num(c.perMonth) && (c.odo == null || validDate(c.odoDate)))
+    && d.items.every(i => str(i.id) && str(i.name) && cars.has(i.carId) && ['service', 'expiry'].includes(i.kind) && [i.miles, i.months, i.lead].every(n => Number.isInteger(n) && n >= 0) && (!i.due || validDate(i.due)))
+    && d.logs.every(l => str(l.id) && str(l.name) && cars.has(l.carId) && items.has(l.itemId) && validDate(l.date) && num(l.miles) && num(l.cost));
+  if (!good) throw new Error('That backup is damaged, so nothing was changed.');
+  return { cars: d.cars, items: d.items, logs: d.logs };
+}
+if (typeof module !== 'undefined') module.exports = { iso, validDate, addDays, addMonths, daysBetween, STARTERS, dueInfo, reminderPlan, googleURL, makeICS, toCSV, readBackup };
