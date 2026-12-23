@@ -23,7 +23,7 @@
   <section class="card" id="unset-card"><h2>Not set up yet</h2><p class="muted top">Tap one to set it up or rename it.</p><div id="unset"></div><button id="add-item">Add your own task</button></section>
   <section class="card"><h2>History</h2><div id="history"></div></section>
   <section class="card"><h2>Backup</h2>
-    <p class="muted top">Your records are stored only on this device. Deleting the app deletes them, so save a backup now and then.</p>
+    <p class="muted top">Your records and pictures are stored only on this device. Deleting the app deletes them, so save a backup now and then.</p>
     <div class="row"><button id="backup">Save backup</button><button id="restore">Restore</button></div>
     <div class="row"><button id="csv">Export history as CSV</button></div>
     <input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden>
@@ -31,7 +31,9 @@
   <p class="muted">Starting intervals are common estimates. Check your car’s manual or the product’s instructions for the right ones.</p>
 </main>
 <dialog id="dialog"></dialog>
+<dialog id="viewer" aria-label="Picture"><img id="viewer-img" alt=""><p id="viewer-text"></p><button type="button" id="viewer-close">Close</button></dialog>
 <script src="logic.js"></script>
+<script src="photos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

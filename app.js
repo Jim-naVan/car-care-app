@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id), KEY = 'car-care.data', CAR = 'car-care.current';
-let data = { cars: [], items: [], logs: [] }, carId = null, locked = false;
+let data = { cars: [], items: [], logs: [] }, carId = null, locked = false, ready = null; // ready: a prepared backup file
 const today = () => iso(new Date());
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 const fmt = s => toDate(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -23,17 +23,55 @@ function load() {
   } catch { locked = true; problem('Your saved records could not be opened. Saving is turned off so nothing gets overwritten.'); }
 }
 // Changes are made on a copy, so a failed save leaves the screen and storage in step.
+const photoIds = d => new Set([...d.items, ...d.logs].map(x => x.photo).filter(Boolean));
 function change(fn) {
   if (locked) return false;
   const next = structuredClone(data); fn(next);
   try { localStorage.setItem(KEY, JSON.stringify(next)); }
   catch { problem('That could not be saved on this device.'); return false; }
-  data = next; problem(''); draw(); return true;
+  const keep = photoIds(next);
+  for (const id of photoIds(data)) if (!keep.has(id)) photoDelete(id); // its record was deleted or its picture replaced
+  data = next; ready = null; $('backup').textContent = 'Save backup';
+  problem(''); draw(); return true;
 }
 function pickCar(id) { carId = id; localStorage.setItem(CAR, id); draw(); }
 
+// Picture picker for a form. Nothing is stored until the form is saved.
+function photoField(id) {
+  let kept = id || null, fresh = null, turn = 0, busy = false;
+  const img = el('img', { alt: 'Chosen picture', hidden: true }), file = el('input', { type: 'file', accept: 'image/*', hidden: true }), note = el('p', { className: 'error', role: 'alert' });
+  const pick = button('Add picture', () => file.click()), remove = button('Remove', () => { turn++; kept = fresh = null; busy = false; show(null); }, 'danger');
+  const show = url => { img.hidden = !url; if (url) img.src = url; pick.textContent = kept || fresh ? 'Change picture' : 'Add picture'; remove.hidden = !(kept || fresh); };
+  show(null);
+  if (kept) { const t = turn; thumbURL(kept).then(u => { if (t === turn) show(u); }); }
+  file.onchange = async () => {
+    const f = file.files[0]; file.value = '';
+    if (!f) return;
+    const t = ++turn; busy = true; note.textContent = ''; pick.textContent = 'Preparing…';
+    try { const p = await shrinkPhoto(f); if (t !== turn) return; fresh = p; show(jpegURL(p.thumb)); }
+    catch { if (t !== turn) return; note.textContent = 'That picture couldn’t be opened. Try another one.'; pick.textContent = kept || fresh ? 'Change picture' : 'Add picture'; }
+    busy = false;
+  };
+  return { node: el('div', { className: 'photo' }, 'Picture (optional)', el('div', {}, img, pick, remove), file, note), get kept() { return kept; }, get fresh() { return fresh; }, get busy() { return busy; } };
+}
+function thumb(id, text) {
+  const img = el('img', { alt: '' });
+  thumbURL(id).then(u => { if (u) img.src = u; });
+  return el('button', { type: 'button', className: 'thumb', ariaLabel: 'View picture', onclick: e => { e.stopPropagation(); viewPhoto(id, text); } }, img);
+}
+async function viewPhoto(id, text) {
+  const p = await photoGet(id).catch(() => null);
+  if (!p) return alert('That picture couldn’t be found on this device.');
+  const url = jpegURL(p.full);
+  $('viewer-img').src = url; $('viewer-text').textContent = text;
+  $('viewer').onclose = () => { $('viewer-img').removeAttribute('src'); URL.revokeObjectURL(url); };
+  $('viewer').showModal();
+}
+$('viewer-close').onclick = () => $('viewer').close();
+
 // Forms: fields are [key, label, input attributes]; save(values) returns an error message or nothing.
-function form(title, fields, save, { intro, saveLabel = 'Save', extra = [], more = [], close = true } = {}) {
+function form(title, fields, save, { intro, saveLabel = 'Save', extra = [], more = [], close = true, photo } = {}) {
+  const pic = photo === undefined ? null : photoField(photo), go = el('button', { textContent: saveLabel, className: 'primary' });
   const inputs = {}, error = el('p', { className: 'error', role: 'alert' });
   const f = el('form', { noValidate: true }, el('h2', { textContent: title }), intro && el('p', { className: 'muted', textContent: intro }));
   for (const [key, label, attrs = {}] of fields) {
@@ -41,11 +79,22 @@ function form(title, fields, save, { intro, saveLabel = 'Save', extra = [], more
     if (options) { input.append(...options.map(([v, t]) => el('option', { value: v, textContent: t }))); input.value = rest.value; }
     inputs[key] = input; f.append(el('label', {}, label, input));
   }
-  f.append(error, el('div', { className: 'row' }, close && button('Close', () => $('dialog').close()), el('button', { textContent: saveLabel, className: 'primary' })), ...extra);
-  f.onsubmit = e => {
+  if (pic) f.append(pic.node);
+  f.append(error, el('div', { className: 'row' }, close && button('Close', () => $('dialog').close()), go), ...extra);
+  f.onsubmit = async e => {
     e.preventDefault();
+    if (go.disabled) return;
+    if (pic?.busy) { error.textContent = 'The picture is still being prepared. Try again in a moment.'; return; }
     const v = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()]));
-    error.textContent = save(v) || '';
+    if (!pic?.fresh) { error.textContent = save(v, pic?.kept) || ''; return; }
+    const id = newId();
+    go.disabled = true;
+    try { await photoPut(id, pic.fresh); }
+    catch { go.disabled = false; error.textContent = 'The picture couldn’t be saved, so nothing was saved yet. Try again, or remove the picture.'; return; }
+    go.disabled = false;
+    if (!f.isConnected || !$('dialog').open) { photoDelete(id); return; } // closed while saving
+    const failed = save(v, id);
+    if (failed) { photoDelete(id); error.textContent = failed; }
   };
   $('dialog').replaceChildren(f, ...more);
   $('dialog').oncancel = close ? null : e => e.preventDefault();
@@ -116,7 +165,7 @@ function scheduleForm(item, car) {
     ['months', expiry ? 'Usually renewed every how many months?' : 'Every how many months? (blank if none)', { ...NUM, value: item?.months || '' }],
     ...(expiry ? [] : [['days', 'Or every how many days? (for weekly or other short tasks)', { ...NUM, value: item?.days || '' }]]),
     ['lead', 'Remind me how many days before?', { ...NUM, value: item?.lead ?? 14 }],
-  ], v => {
+  ], (v, photo) => {
     const kind = item?.kind || v.kind, miles = kind === 'expiry' ? 0 : whole(v.miles ?? '') ?? 0, months = whole(v.months, 240) ?? 0, lead = whole(v.lead, 365) ?? 0, days = kind === 'expiry' ? 0 : whole(v.days ?? '', 3650) ?? 0;
     if (!v.name) return 'Enter a name.';
     if ([miles, months, lead, days].some(isNaN)) return 'Use whole numbers, and up to 240 months.';
@@ -124,11 +173,11 @@ function scheduleForm(item, car) {
     if (v.due && !validDate(v.due)) return 'Enter a valid date.';
     const id = item?.id || newId();
     if (!change(d => {
-      const next = { name: v.name, kind, miles, months, days, lead, ...(kind === 'expiry' ? { due: v.due ?? '' } : {}) };
+      const next = { name: v.name, kind, miles, months, days, lead, photo: photo || undefined, ...(kind === 'expiry' ? { due: v.due ?? '' } : {}) };
       if (item) { Object.assign(d.items.find(i => i.id === id), next); for (const l of d.logs) if (l.itemId === id) l.name = v.name; } else d.items.push({ id, carId: car.id, ...next });
     })) return 'That could not be saved.';
     openItem(id);
-  }, { extra: item ? [el('div', { className: 'row' }, button('Delete this task', () => {
+  }, { photo: item?.photo || null, extra: item ? [el('div', { className: 'row' }, button('Delete this task', () => {
     if (confirm(`Delete ${item.name} and its history?`) && change(d => { d.items = d.items.filter(i => i.id !== item.id); d.logs = d.logs.filter(l => l.itemId !== item.id); })) $('dialog').close();
   }, 'danger'))] : [] });
 }
@@ -140,7 +189,7 @@ function logForm(item, car, log) {
     ...(expiry || !hasMiles(car) ? [] : [['miles', 'Mileage at the time', { ...NUM, value: log ? log.miles ?? '' : car.odo ?? '' }]]),
     ['cost', 'Cost (optional)', { inputMode: 'decimal', autocomplete: 'off', value: log?.cost ?? '' }],
     ['note', 'Notes (optional)', { tag: 'textarea', rows: 2, value: log?.note || '', placeholder: !car.type ? 'Shop, parts used…' : isHome(car) ? 'Company, filter model…' : '', maxLength: 1000 }],
-  ], v => {
+  ], (v, photo) => {
     const miles = expiry || !hasMiles(car) ? null : whole(v.miles), money = v.cost.replace(/[$,]/g, ''), cost = money === '' ? null : /^\d+(\.\d{1,2})?$/.test(money) ? +money : NaN;
     if (!validDate(v.date) || v.date > today()) return 'Enter a date that isn’t in the future.';
     if (Number.isNaN(miles)) return 'Enter the mileage as a whole number.';
@@ -149,15 +198,15 @@ function logForm(item, car, log) {
     if ('newDue' in v && (!validDate(v.newDue) || v.newDue <= v.date)) return 'Enter the new expiration date from your paperwork.';
     if (!change(d => {
       const it = d.items.find(i => i.id === item.id), c = d.cars.find(c => c.id === car.id);
-      if (log) Object.assign(d.logs.find(l => l.id === log.id), { date: v.date, miles, cost, note: v.note });
+      if (log) Object.assign(d.logs.find(l => l.id === log.id), { date: v.date, miles, cost, note: v.note, photo: photo || undefined });
       else {
-        d.logs.push({ id: newId(), carId: car.id, itemId: item.id, name: item.name, date: v.date, miles, cost, note: v.note, ...(v.newDue ? { newDue: v.newDue, oldDue: it.due || '' } : {}) });
+        d.logs.push({ id: newId(), carId: car.id, itemId: item.id, name: item.name, date: v.date, miles, cost, note: v.note, ...(photo ? { photo } : {}), ...(v.newDue ? { newDue: v.newDue, oldDue: it.due || '' } : {}) });
         if (v.newDue) it.due = v.newDue;
       }
       if (miles != null && miles > c.odo && v.date >= c.odoDate) Object.assign(c, { odo: miles, odoDate: v.date });
     })) return 'That could not be saved.';
     if (log) $('dialog').close(); else openItem(item.id);
-  }, { extra: log ? [el('div', { className: 'row' }, button('Delete this record', () => {
+  }, { photo: log?.photo || null, extra: log ? [el('div', { className: 'row' }, button('Delete this record', () => {
     if (confirm('Delete this record?') && change(d => {
       const it = d.items.find(i => i.id === log.itemId);
       if (log.newDue && it?.due === log.newDue) it.due = log.oldDue; // undo the renewal too
@@ -189,6 +238,7 @@ function openItem(id) {
   if (info.state === 'unset' && !info.last) return item.kind === 'expiry' ? scheduleForm(item, car) : firstForm(item, car);
   const box = [el('h2', { textContent: item.name }), el('p', { className: 'muted', textContent: describe(item, info) })];
   if (info.last) box.push(el('p', { className: 'muted', textContent: `Last ${item.kind === 'expiry' ? 'renewed' : 'done'} ${fmt(info.last.date)}${info.last.miles != null ? ` at ${num(info.last.miles)} miles` : ''}` }));
+  if (item.photo) box.push(thumb(item.photo, `${car.name}: ${item.name}`));
   box.push(el('div', { className: 'row' }, button(item.kind === 'expiry' ? 'I renewed it' : 'I did this', () => logForm(item, car), 'primary')));
   if (info.due) {
     const plan = reminderPlan(item, car, info, today(), fmt), set = item.remindedFor;
@@ -244,21 +294,55 @@ function draw() {
   $('history').replaceChildren(logs.length ? el('table', { className: miles ? 'miles' : '' }, el('thead', {}, el('tr', {}, ...['Date', 'Task', ...(miles ? ['Miles'] : []), 'Cost and notes'].map(t => el('th', { scope: 'col', textContent: t })))),
     el('tbody', {}, ...logs.map(l => el('tr', { onclick: () => logForm(data.items.find(i => i.id === l.itemId), owner(l.carId), l) },
       el('td', { textContent: fmt(l.date) }), el('td', {}, el('button', { type: 'button', textContent: l.name }), !car && el('small', { textContent: owner(l.carId).name })), miles && el('td', { textContent: l.miles != null ? num(l.miles) : '–' }),
-      el('td', {}, l.cost != null ? `$${l.cost.toFixed(2)}` : '', l.note ? el('small', { textContent: l.note }) : null)))))
+      el('td', {}, l.cost != null ? `$${l.cost.toFixed(2)}` : '', l.note ? el('small', { textContent: l.note }) : null, l.photo && thumb(l.photo, `${l.name}, ${fmt(l.date)}${l.cost != null ? `, $${l.cost.toFixed(2)}` : ''}${l.note ? '\n' + l.note : ''}`))))))
     : el('p', { className: 'empty', textContent: 'Completed tasks will be listed here. Tap a record to edit it.' }));
 }
 $('add-item').onclick = () => scheduleForm(null, data.cars.find(c => c.id === carId));
-$('backup').onclick = () => tryShare(new File([JSON.stringify({ format: 'car-care-backup', ...data })], `home-car-backup-${today()}.txt`, { type: 'text/plain' }));
+// Phones only open the share menu right after a tap. If preparing took too long, a second tap saves the file.
+async function makeBackup() {
+  const parts = [JSON.stringify({ format: 'car-care-backup', ...data }).slice(0, -1), ',"pictures":{']; let n = 0, missing = 0;
+  for (const id of photoIds(data)) {
+    const p = await photoGet(id);
+    if (!p) { missing++; continue; }
+    parts.push(new Blob([(n++ ? ',' : '') + JSON.stringify(id) + ':' + JSON.stringify({ full: await toBase64(p.full), thumb: await toBase64(p.thumb) })]));
+  }
+  return { missing, file: new File([...parts, '}}'], `home-car-backup-${today()}.txt`, { type: 'text/plain' }) };
+}
+$('backup').onclick = async () => {
+  const b = $('backup');
+  try {
+    if (!ready) { b.disabled = true; b.textContent = 'Preparing…'; ready = await makeBackup(); }
+    b.disabled = false; b.textContent = 'Save backup file';
+    const { file, missing } = ready;
+    await shareFile(file);
+    ready = null; b.textContent = 'Save backup';
+    if (missing) alert(`${missing} picture(s) couldn’t be found and aren’t in this backup.`);
+  } catch (e) {
+    b.disabled = false;
+    if (e.name === 'NotAllowedError' && ready) return alert('Your backup is ready. Tap “Save backup file” to save it.');
+    ready = null; b.textContent = 'Save backup';
+    if (e.name !== 'AbortError') alert('The backup didn’t work. Please try again.');
+  }
+};
+async function restore(text) {
+  const next = upgrade(readBackup(text), newId), pictures = JSON.parse(text).pictures || {}, had = photoIds(data), added = [];
+  if (data.cars.length && !confirm('Replace everything in the app with this backup?')) return;
+  const undo = () => added.forEach(id => { if (!had.has(id)) photoDelete(id); });
+  try {
+    for (const id of photoIds(next)) {
+      if (Object.hasOwn(pictures, id)) { await photoPut(id, { full: fromBase64(pictures[id].full), thumb: fromBase64(pictures[id].thumb) }); added.push(id); thumbs.delete(id); }
+      else if (!await photoGet(id)) for (const x of [...next.items, ...next.logs]) if (x.photo === id) delete x.photo;
+    }
+  } catch { undo(); throw new Error('The pictures couldn’t be restored, so your records were not changed.'); }
+  if (!change(d => Object.assign(d, next))) { undo(); return; }
+  return `Backup restored with ${next.logs.length} record(s) and ${photoIds(next).size} picture(s).`;
+}
 $('csv').onclick = () => tryShare(new File([toCSV(data)], `home-car-history-${today()}.csv`, { type: 'text/csv' }));
 $('restore').onclick = () => $('file').click();
 $('file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
-  try {
-    const next = upgrade(readBackup(await f.text()), newId);
-    if (data.cars.length && !confirm('Replace everything in the app with this backup?')) return;
-    if (change(d => Object.assign(d, next))) alert(`Backup restored with ${next.logs.length} record(s).`);
-  } catch (err) { alert(err.message); }
+  try { const msg = await restore(await f.text()); if (msg) alert(msg); } catch (err) { alert(err.message); }
 };
 load();
 if (!locked && !(data.version >= 2)) change(d => upgrade(d, newId));

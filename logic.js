@@ -99,11 +99,11 @@ function readBackup(text) {
   const bad = () => { throw new Error('That file isn’t a backup from this app.'); };
   let d; try { d = JSON.parse(text); } catch { bad(); }
   if (d?.format !== 'car-care-backup' || ![d.cars, d.items, d.logs].every(Array.isArray)) bad();
-  const num = n => n == null || (Number.isFinite(n) && n >= 0), str = s => typeof s === 'string';
+  const num = n => n == null || (Number.isFinite(n) && n >= 0), str = s => typeof s === 'string', pic = x => x.photo == null || str(x.photo);
   const cars = new Set(d.cars.map(c => c.id)), items = new Set(d.items.map(i => i.id));
   const good = d.cars.length && d.cars.every(c => str(c.id) && str(c.name) && [undefined, 'car', 'home', 'other'].includes(c.type) && (!hasMiles(c) || (c.odo != null && c.perMonth != null)) && num(c.odo) && num(c.perMonth) && (c.odo == null || validDate(c.odoDate)))
-    && d.items.every(i => str(i.id) && str(i.name) && cars.has(i.carId) && ['service', 'expiry'].includes(i.kind) && [i.miles, i.months, i.lead].every(n => Number.isInteger(n) && n >= 0) && (!i.due || validDate(i.due)) && (i.days == null || (Number.isInteger(i.days) && i.days >= 0)))
-    && d.logs.every(l => str(l.id) && str(l.name) && cars.has(l.carId) && items.has(l.itemId) && validDate(l.date) && num(l.miles) && num(l.cost));
+    && d.items.every(i => str(i.id) && str(i.name) && cars.has(i.carId) && ['service', 'expiry'].includes(i.kind) && [i.miles, i.months, i.lead].every(n => Number.isInteger(n) && n >= 0) && (!i.due || validDate(i.due)) && pic(i) && (i.days == null || (Number.isInteger(i.days) && i.days >= 0)))
+    && d.logs.every(l => str(l.id) && str(l.name) && cars.has(l.carId) && items.has(l.itemId) && validDate(l.date) && num(l.miles) && num(l.cost) && pic(l));
   if (!good) throw new Error('That backup is damaged, so nothing was changed.');
   return { version: d.version, cars: d.cars, items: d.items, logs: d.logs, ...(str(d.allName) ? { allName: d.allName.slice(0, 30) } : {}) };
 }
