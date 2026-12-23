@@ -1,4 +1,4 @@
-const $ = id => document.getElementById(id), KEY = 'car-care.data', CAR = 'car-care.current';
+const $ = id => document.getElementById(id), KEY = 'car-care.data', CAR = 'car-care.current', ALERTED = 'car-care.alerted';
 let data = { cars: [], items: [], logs: [] }, carId = null, locked = false, ready = null; // ready: a prepared backup file
 const today = () => iso(new Date());
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -264,7 +264,44 @@ function firstForm(item, car) {
   $('dialog').querySelector('form').append(el('div', { className: 'row' }, button('Rename or edit', () => scheduleForm(item, car))));
 }
 
+// Everything overdue or due soon, in every category, most urgent first.
+function needsAttention() {
+  const t = today(), rank = { overdue: 0, soon: 1 };
+  return data.items.map(item => { const car = data.cars.find(c => c.id === item.carId); return { item, car, info: dueInfo(item, data.logs, car, t) }; })
+    .filter(x => x.info.state in rank).sort((a, b) => rank[a.info.state] - rank[b.info.state] || a.info.due.localeCompare(b.info.due));
+}
+function countText(list) {
+  const late = list.filter(x => x.info.state === 'overdue').length, soon = list.length - late;
+  return [late && `${late} overdue`, soon && `${soon} due soon`].filter(Boolean).join(', ');
+}
+const stateTag = (item, info) => el('span', { className: `tag ${info.state}`, textContent: item.kind === 'expiry' && info.state === 'overdue' ? 'Expired' : LABEL[info.state] });
+function showAlert() {
+  const list = needsAttention();
+  if (!list.length) return;
+  $('dialog').oncancel = null;
+  $('dialog').replaceChildren(el('h2', { textContent: countText(list) }), el('p', { className: 'muted', textContent: 'Tap one to mark it done or add a reminder.' }),
+    el('div', {}, ...list.map(({ item, car, info }) => el('button', { type: 'button', className: 'item', onclick: () => openItem(item.id) },
+      el('span', {}, el('b', { textContent: item.name }), el('small', { textContent: car.name }), el('small', { textContent: describe(item, info) })), stateTag(item, info)))),
+    el('div', { className: 'row' }, button('OK', () => $('dialog').close(), 'primary')));
+  if (!$('dialog').open) $('dialog').showModal();
+  $('dialog').scrollTop = 0;
+}
+// Pops up the first time the app is opened each day. The bar at the top stays until everything is done.
+function dailyAlert() {
+  if ($('dialog').open || $('viewer').open || !needsAttention().length) return;
+  try {
+    if (localStorage.getItem(ALERTED) === today()) return;
+    localStorage.setItem(ALERTED, today());
+  } catch { return; }
+  showAlert();
+}
+$('alert').onclick = showAlert;
+
 function draw() {
+  const urgent = needsAttention();
+  $('alert').hidden = !urgent.length;
+  $('alert').className = `alert-bar ${urgent.some(x => x.info.state === 'overdue') ? 'overdue' : 'soon'}`;
+  $('alert').replaceChildren(el('span', { textContent: countText(urgent) }), el('span', { textContent: 'See list' }));
   const car = data.cars.find(c => c.id === carId) || null, today_ = today(); // null means the All view
   const tab = (id, name, on) => { const b = button(name, () => pickCar(id), on ? 'primary' : ''); b.setAttribute('aria-pressed', on); return b; };
   $('cars').replaceChildren(tab('all', data.allName || 'All', !car), ...data.cars.map(c => tab(c.id, c.name, c === car)), button('+ Add', chooseNew, 'add'));
@@ -274,9 +311,8 @@ function draw() {
     .sort((a, b) => rank[a.info.state] - rank[b.info.state] || (a.info.due || '9999').localeCompare(b.info.due || '9999'));
 
   if (!car) {
-    const count = s => set.filter(x => x.info.state === s).length, late = count('overdue'), soon = count('soon');
     $('car').replaceChildren(el('h1', { textContent: data.allName || 'Home & Car Care' }),
-      el('p', { className: 'muted', textContent: !set.length ? 'Tap a name above to set up its tasks, or tap + Add for a car or your own category.' : late || soon ? `${late} overdue, ${soon} due soon` : 'Nothing is due soon.' }),
+      el('p', { className: 'muted', textContent: !set.length ? 'Tap a name above to set up its tasks, or tap + Add for a car or your own category.' : urgent.length ? 'Everything you track, most urgent first.' : 'Nothing is due soon.' }),
       el('div', { className: 'row' }, button(`Rename “${data.allName || 'All'}”`, renameAll)));
   } else {
     $('car').replaceChildren(el('h1', { textContent: car.name }),
@@ -285,7 +321,7 @@ function draw() {
   }
   $('due').replaceChildren(...(set.length ? set.map(({ item, info }) => el('button', { type: 'button', className: 'item', onclick: () => openItem(item.id) },
     el('span', {}, el('b', { textContent: item.name }), !car && el('small', { textContent: owner(item.carId).name }), el('small', { textContent: describe(item, info) })),
-    el('span', { className: `tag ${info.state}`, textContent: item.kind === 'expiry' && info.state === 'overdue' ? 'Expired' : LABEL[info.state] })))
+    stateTag(item, info)))
     : [el('p', { className: 'empty', textContent: car ? 'Nothing here yet. Set up a task below.' : 'Nothing here yet.' })]));
   $('unset-card').hidden = !car;
   const unset = all.filter(x => x.info.state === 'unset');
@@ -346,8 +382,8 @@ $('file').onchange = async e => {
 };
 load();
 if (!locked && !(data.version >= 2)) change(d => upgrade(d, newId));
-draw();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('dialog').open) draw(); });
+draw(); dailyAlert();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('dialog').open) { draw(); dailyAlert(); } });
 addEventListener('storage', () => { load(); draw(); });
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
