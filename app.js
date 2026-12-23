@@ -177,7 +177,7 @@ function openItem(id) {
       el('div', { className: 'row' },
         el('a', { className: 'button', href: googleURL(plan), target: '_blank', rel: 'noopener', textContent: 'Google Calendar', onclick: mark }),
         button('Calendar file', () => tryShare(new File([makeICS(plan, item, `${id}-${info.due}`)], 'car-reminder.ics', { type: 'text/calendar' }), mark))),
-      el('p', { className: 'muted', textContent: `Google Calendar reminds you on ${fmt(plan.first)}. The calendar file is for Apple Calendar.` }));
+      el('p', { className: 'muted', textContent: `Google Calendar reminds you on ${fmt(plan.first)}. The calendar file is for Apple Calendar, Samsung Calendar and similar apps.` }));
   }
   box.push(el('div', { className: 'row' }, button('Edit schedule', () => scheduleForm(item, car)), button('Close', () => $('dialog').close())));
   $('dialog').oncancel = null; $('dialog').replaceChildren(...box);
