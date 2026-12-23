@@ -104,6 +104,6 @@ function readBackup(text) {
     && d.items.every(i => str(i.id) && str(i.name) && cars.has(i.carId) && ['service', 'expiry'].includes(i.kind) && [i.miles, i.months, i.lead].every(n => Number.isInteger(n) && n >= 0) && (!i.due || validDate(i.due)) && (i.days == null || (Number.isInteger(i.days) && i.days >= 0)))
     && d.logs.every(l => str(l.id) && str(l.name) && cars.has(l.carId) && items.has(l.itemId) && validDate(l.date) && num(l.miles) && num(l.cost));
   if (!good) throw new Error('That backup is damaged, so nothing was changed.');
-  return { version: d.version, cars: d.cars, items: d.items, logs: d.logs };
+  return { version: d.version, cars: d.cars, items: d.items, logs: d.logs, ...(str(d.allName) ? { allName: d.allName.slice(0, 30) } : {}) };
 }
 if (typeof module !== 'undefined') module.exports = { iso, validDate, addDays, addMonths, daysBetween, STARTERS, dueInfo, reminderPlan, googleURL, makeICS, toCSV, readBackup, upgrade, addHome, HOME_STARTERS, isHome };

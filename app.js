@@ -81,6 +81,12 @@ function carForm(car, home = car ? isHome(car) : false) {
     }, 'danger'))] : [],
   });
 }
+function renameAll() {
+  form('Rename this button', [['name', 'Name', { value: data.allName || 'All', maxLength: 30 }]], v => {
+    if (!change(d => { d.allName = v.name === 'All' ? '' : v.name; })) return 'That could not be saved.';
+    $('dialog').close();
+  }, { intro: 'This is the button that shows everything together. Leave it blank to go back to “All”.' });
+}
 function mileageForm(car) {
   form('Update mileage', [['odo', 'Current mileage', { ...NUM, value: car.odo }]], v => {
     const odo = whole(v.odo);
@@ -199,7 +205,7 @@ function firstForm(item, car) {
 function draw() {
   const car = data.cars.find(c => c.id === carId) || null, today_ = today(); // null means the All view
   const tab = (id, name, on) => { const b = button(name, () => pickCar(id), on ? 'primary' : ''); b.setAttribute('aria-pressed', on); return b; };
-  $('cars').replaceChildren(tab('all', 'All', !car), ...data.cars.map(c => tab(c.id, c.name, c === car)));
+  $('cars').replaceChildren(tab('all', data.allName || 'All', !car), ...data.cars.map(c => tab(c.id, c.name, c === car)));
   const owner = id => data.cars.find(c => c.id === id);
   const all = data.items.filter(i => !car || i.carId === car.id).map(item => ({ item, info: dueInfo(item, data.logs, owner(item.carId), today_) }));
   const rank = { overdue: 0, soon: 1, ok: 2 }, set = all.filter(x => x.info.state !== 'unset')
@@ -207,9 +213,10 @@ function draw() {
 
   if (!car) {
     const count = s => set.filter(x => x.info.state === s).length, late = count('overdue'), soon = count('soon');
-    $('car').replaceChildren(el('h1', { textContent: 'Home & Car Care' }),
+    $('car').replaceChildren(el('h1', { textContent: data.allName || 'Home & Car Care' }),
       el('p', { className: 'muted', textContent: !set.length ? 'Open Home above to set up household tasks, or add a car.' : late || soon ? `${late} overdue, ${soon} due soon` : 'Nothing is due soon.' }),
-      el('div', { className: 'row' }, button('Add a car', () => carForm()), button('Add a home', () => carForm(null, true))));
+      el('div', { className: 'row' }, button('Add a car', () => carForm()), button('Add a home', () => carForm(null, true))),
+      el('div', { className: 'row' }, button(`Rename “${data.allName || 'All'}”`, renameAll)));
   } else {
     $('car').replaceChildren(el('h1', { textContent: car.name }),
       isHome(car) ? '' : el('div', { className: 'odo' }, el('div', {}, el('b', { textContent: `${num(car.odo)} mi` }), el('div', { className: 'muted', textContent: `Updated ${fmt(car.odoDate)}` })), button('Update mileage', () => mileageForm(car))),
