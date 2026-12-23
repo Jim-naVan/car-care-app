@@ -55,31 +55,43 @@ function form(title, fields, save, { intro, saveLabel = 'Save', extra = [], more
 const whole = (v, max = 2e6) => { const t = v.replace(/,/g, ''); return t === '' ? null : /^\d+$/.test(t) && +t <= max ? +t : NaN; };
 const NUM = { inputMode: 'numeric', autocomplete: 'off' };
 
-// "cars" holds everything being tracked: cars, and homes (type "home", no mileage).
-function carForm(car, home = car ? isHome(car) : false) {
-  form(`${car ? 'Edit' : 'Add a'} ${home ? 'home' : 'car'}`, [
-    ['name', 'Name', { value: car?.name || '', placeholder: home ? 'For example, Home or Mom’s house' : 'For example, Honda CR-V', maxLength: 60 }],
-    ...(home ? [] : [['odo', 'Current mileage', { ...NUM, value: car?.odo ?? '' }],
+// "cars" holds everything being tracked: cars, homes (type "home") and custom categories (type "other").
+function carForm(car, type = car?.type || 'car') {
+  const miles = type === 'car', word = type === 'other' ? 'category' : type;
+  form(`${car ? 'Edit' : 'Add a'} ${word}`, [
+    ['name', 'Name', { value: car?.name || '', placeholder: { car: 'For example, Honda CR-V', home: 'For example, Mom’s house', other: 'For example, Garden, Pets or Health' }[type], maxLength: 60 }],
+    ...(!miles ? [] : [['odo', 'Current mileage', { ...NUM, value: car?.odo ?? '' }],
       ['perMonth', 'About how many miles do you drive a month?', { ...NUM, value: car?.perMonth ?? 1000 }]]),
   ], v => {
-    if (!v.name) return `Enter a name for the ${home ? 'home' : 'car'}.`;
-    const odo = home ? null : whole(v.odo), perMonth = home ? null : whole(v.perMonth, 20000);
-    if (!home && (odo == null || isNaN(odo))) return 'Enter the current mileage as a whole number.';
-    if (!home && !perMonth) return 'Enter the miles you drive a month. A rough guess is fine.';
+    if (!v.name) return `Enter a name for the ${word}.`;
+    const odo = !miles ? null : whole(v.odo), perMonth = !miles ? null : whole(v.perMonth, 20000);
+    if (miles && (odo == null || isNaN(odo))) return 'Enter the current mileage as a whole number.';
+    if (miles && !perMonth) return 'Enter the miles you drive a month. A rough guess is fine.';
     let id = car?.id || newId();
     if (!change(d => {
-      if (home) { if (car) d.cars.find(c => c.id === id).name = v.name; else id = addHome(d, v.name, newId); }
+      if (!miles && car) d.cars.find(c => c.id === id).name = v.name;
+      else if (type === 'home') id = addHome(d, v.name, newId);
+      else if (type === 'other') d.cars.push({ id, type, name: v.name });
       else if (car) { const c = d.cars.find(c => c.id === id); if (c.odo !== odo) c.odoDate = today(); Object.assign(c, { name: v.name, odo, perMonth }); }
       else { d.cars.push({ id, name: v.name, odo, odoDate: today(), perMonth }); d.items.push(...STARTERS.map(s => ({ ...s, id: newId(), carId: id }))); }
     })) return 'That could not be saved.';
     pickCar(id); $('dialog').close();
   }, {
-    intro: car || home ? '' : 'The monthly miles are used to estimate when mileage-based service is due.',
-    extra: car ? [el('div', { className: 'row' }, button(`Delete this ${home ? 'home' : 'car'}`, () => {
+    intro: car || type === 'home' ? '' : miles ? 'The monthly miles are used to estimate when mileage-based service is due.' : 'It gets its own button at the top. You can then add any tasks you like to it.',
+    extra: car ? [el('div', { className: 'row' }, button(`Delete this ${word}`, () => {
       if (!confirm(`Delete ${car.name} and all of its records?`)) return;
       if (change(d => { d.cars = d.cars.filter(c => c.id !== car.id); d.items = d.items.filter(i => i.carId !== car.id); d.logs = d.logs.filter(l => l.carId !== car.id); })) { $('dialog').close(); pickCar('all'); }
     }, 'danger'))] : [],
   });
+}
+function chooseNew() {
+  const pick = (text, note, type) => el('button', { type: 'button', className: 'item', onclick: () => carForm(null, type) }, el('span', {}, el('b', { textContent: text }), el('small', { textContent: note })));
+  $('dialog').oncancel = null;
+  $('dialog').replaceChildren(el('h2', { textContent: 'What would you like to add?' }), el('div', {},
+    pick('Your own category', 'Starts empty, for anything you want to track', 'other'),
+    pick('Another home', 'Comes with common household tasks', 'home'),
+    pick('A car', 'Comes with common car tasks and mileage', 'car')), el('div', { className: 'row' }, button('Close', () => $('dialog').close())));
+  if (!$('dialog').open) $('dialog').showModal();
 }
 function renameAll() {
   form('Rename this button', [['name', 'Name', { value: data.allName || 'All', maxLength: 30 }]], v => {
@@ -100,7 +112,7 @@ function scheduleForm(item, car) {
   form(item ? `Edit ${item.name}` : 'Add a task', [
     ['name', 'Name', { value: item?.name || '', maxLength: 60 }],
     ...(item ? [] : [['kind', 'Type', { tag: 'select', value: 'service', options: [['service', 'Repeats on a schedule'], ['expiry', 'Expiration date']] }]]),
-    ...(expiry ? [['due', 'Expiration date', { type: 'date', value: item.due || '' }]] : isHome(car) ? [] : [['miles', 'Every how many miles? (blank if none)', { ...NUM, value: item?.miles || '' }]]),
+    ...(expiry ? [['due', 'Expiration date', { type: 'date', value: item.due || '' }]] : !hasMiles(car) ? [] : [['miles', 'Every how many miles? (blank if none)', { ...NUM, value: item?.miles || '' }]]),
     ['months', expiry ? 'Usually renewed every how many months?' : 'Every how many months? (blank if none)', { ...NUM, value: item?.months || '' }],
     ...(expiry ? [] : [['days', 'Or every how many days? (for weekly or other short tasks)', { ...NUM, value: item?.days || '' }]]),
     ['lead', 'Remind me how many days before?', { ...NUM, value: item?.lead ?? 14 }],
@@ -125,11 +137,11 @@ function logForm(item, car, log) {
   form(log ? `Edit: ${log.name}` : expiry ? `Renewed: ${item.name}` : `Done: ${item.name}`, [
     ['date', expiry ? 'Date renewed' : 'Date done', { type: 'date', value: log?.date || today(), max: today() }],
     ...(expiry && !log ? [['newDue', 'New expiration date', { type: 'date', value: item.due ? addMonths(base === item.due ? item.due : today(), item.months || 12) : '' }]] : []),
-    ...(expiry || isHome(car) ? [] : [['miles', 'Mileage at the time', { ...NUM, value: log ? log.miles ?? '' : car.odo ?? '' }]]),
+    ...(expiry || !hasMiles(car) ? [] : [['miles', 'Mileage at the time', { ...NUM, value: log ? log.miles ?? '' : car.odo ?? '' }]]),
     ['cost', 'Cost (optional)', { inputMode: 'decimal', autocomplete: 'off', value: log?.cost ?? '' }],
-    ['note', 'Notes (optional)', { tag: 'textarea', rows: 2, value: log?.note || '', placeholder: isHome(car) ? 'Company, filter model…' : 'Shop, parts used…', maxLength: 1000 }],
+    ['note', 'Notes (optional)', { tag: 'textarea', rows: 2, value: log?.note || '', placeholder: !car.type ? 'Shop, parts used…' : isHome(car) ? 'Company, filter model…' : '', maxLength: 1000 }],
   ], v => {
-    const miles = expiry || isHome(car) ? null : whole(v.miles), money = v.cost.replace(/[$,]/g, ''), cost = money === '' ? null : /^\d+(\.\d{1,2})?$/.test(money) ? +money : NaN;
+    const miles = expiry || !hasMiles(car) ? null : whole(v.miles), money = v.cost.replace(/[$,]/g, ''), cost = money === '' ? null : /^\d+(\.\d{1,2})?$/.test(money) ? +money : NaN;
     if (!validDate(v.date) || v.date > today()) return 'Enter a date that isn’t in the future.';
     if (Number.isNaN(miles)) return 'Enter the mileage as a whole number.';
     if (!expiry && item.miles && miles == null) return 'Enter the mileage. A close guess is fine.';
@@ -205,7 +217,7 @@ function firstForm(item, car) {
 function draw() {
   const car = data.cars.find(c => c.id === carId) || null, today_ = today(); // null means the All view
   const tab = (id, name, on) => { const b = button(name, () => pickCar(id), on ? 'primary' : ''); b.setAttribute('aria-pressed', on); return b; };
-  $('cars').replaceChildren(tab('all', data.allName || 'All', !car), ...data.cars.map(c => tab(c.id, c.name, c === car)));
+  $('cars').replaceChildren(tab('all', data.allName || 'All', !car), ...data.cars.map(c => tab(c.id, c.name, c === car)), button('+ Add', chooseNew, 'add'));
   const owner = id => data.cars.find(c => c.id === id);
   const all = data.items.filter(i => !car || i.carId === car.id).map(item => ({ item, info: dueInfo(item, data.logs, owner(item.carId), today_) }));
   const rank = { overdue: 0, soon: 1, ok: 2 }, set = all.filter(x => x.info.state !== 'unset')
@@ -214,13 +226,12 @@ function draw() {
   if (!car) {
     const count = s => set.filter(x => x.info.state === s).length, late = count('overdue'), soon = count('soon');
     $('car').replaceChildren(el('h1', { textContent: data.allName || 'Home & Car Care' }),
-      el('p', { className: 'muted', textContent: !set.length ? 'Open Home above to set up household tasks, or add a car.' : late || soon ? `${late} overdue, ${soon} due soon` : 'Nothing is due soon.' }),
-      el('div', { className: 'row' }, button('Add a car', () => carForm()), button('Add a home', () => carForm(null, true))),
+      el('p', { className: 'muted', textContent: !set.length ? 'Tap a name above to set up its tasks, or tap + Add for a car or your own category.' : late || soon ? `${late} overdue, ${soon} due soon` : 'Nothing is due soon.' }),
       el('div', { className: 'row' }, button(`Rename “${data.allName || 'All'}”`, renameAll)));
   } else {
     $('car').replaceChildren(el('h1', { textContent: car.name }),
-      isHome(car) ? '' : el('div', { className: 'odo' }, el('div', {}, el('b', { textContent: `${num(car.odo)} mi` }), el('div', { className: 'muted', textContent: `Updated ${fmt(car.odoDate)}` })), button('Update mileage', () => mileageForm(car))),
-      el('div', { className: 'row' }, button(isHome(car) ? 'Rename or delete' : 'Rename or edit', () => carForm(car))));
+      !hasMiles(car) ? '' : el('div', { className: 'odo' }, el('div', {}, el('b', { textContent: `${num(car.odo)} mi` }), el('div', { className: 'muted', textContent: `Updated ${fmt(car.odoDate)}` })), button('Update mileage', () => mileageForm(car))),
+      el('div', { className: 'row' }, button(!hasMiles(car) ? 'Rename or delete' : 'Rename or edit', () => carForm(car))));
   }
   $('due').replaceChildren(...(set.length ? set.map(({ item, info }) => el('button', { type: 'button', className: 'item', onclick: () => openItem(item.id) },
     el('span', {}, el('b', { textContent: item.name }), !car && el('small', { textContent: owner(item.carId).name }), el('small', { textContent: describe(item, info) })),
@@ -228,8 +239,8 @@ function draw() {
     : [el('p', { className: 'empty', textContent: car ? 'Nothing here yet. Set up a task below.' : 'Nothing here yet.' })]));
   $('unset-card').hidden = !car;
   const unset = all.filter(x => x.info.state === 'unset');
-  $('unset').replaceChildren(...(unset.length ? unset.map(({ item }) => button(item.name, () => openItem(item.id))) : [el('p', { className: 'empty', textContent: 'Everything is set up.' })]));
-  const logs = data.logs.filter(l => !car || l.carId === car.id).sort(newest), miles = car && !isHome(car);
+  $('unset').replaceChildren(...(unset.length ? unset.map(({ item }) => button(item.name, () => openItem(item.id))) : [el('p', { className: 'empty', textContent: car && !all.length ? 'No tasks yet. Add your first one below.' : 'Everything is set up.' })]));
+  const logs = data.logs.filter(l => !car || l.carId === car.id).sort(newest), miles = car && hasMiles(car);
   $('history').replaceChildren(logs.length ? el('table', { className: miles ? 'miles' : '' }, el('thead', {}, el('tr', {}, ...['Date', 'Task', ...(miles ? ['Miles'] : []), 'Cost and notes'].map(t => el('th', { scope: 'col', textContent: t })))),
     el('tbody', {}, ...logs.map(l => el('tr', { onclick: () => logForm(data.items.find(i => i.id === l.itemId), owner(l.carId), l) },
       el('td', { textContent: fmt(l.date) }), el('td', {}, el('button', { type: 'button', textContent: l.name }), !car && el('small', { textContent: owner(l.carId).name })), miles && el('td', { textContent: l.miles != null ? num(l.miles) : '–' }),

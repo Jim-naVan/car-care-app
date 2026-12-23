@@ -23,6 +23,7 @@ const HOME_STARTERS = [
 ].map(([name, months]) => ({ name, kind: 'service', miles: 0, months, lead: 14 }))
   .concat([{ name: 'Home insurance', kind: 'expiry', miles: 0, months: 12, lead: 30, due: '' }]);
 const isHome = c => c.type === 'home';
+const hasMiles = c => !c.type || c.type === 'car'; // homes and custom categories (type "other") have no mileage
 function addHome(d, name, newId) {
   const id = newId();
   d.cars.push({ id, type: 'home', name });
@@ -100,10 +101,10 @@ function readBackup(text) {
   if (d?.format !== 'car-care-backup' || ![d.cars, d.items, d.logs].every(Array.isArray)) bad();
   const num = n => n == null || (Number.isFinite(n) && n >= 0), str = s => typeof s === 'string';
   const cars = new Set(d.cars.map(c => c.id)), items = new Set(d.items.map(i => i.id));
-  const good = d.cars.length && d.cars.every(c => str(c.id) && str(c.name) && [undefined, 'car', 'home'].includes(c.type) && (isHome(c) || (c.odo != null && c.perMonth != null)) && num(c.odo) && num(c.perMonth) && (c.odo == null || validDate(c.odoDate)))
+  const good = d.cars.length && d.cars.every(c => str(c.id) && str(c.name) && [undefined, 'car', 'home', 'other'].includes(c.type) && (!hasMiles(c) || (c.odo != null && c.perMonth != null)) && num(c.odo) && num(c.perMonth) && (c.odo == null || validDate(c.odoDate)))
     && d.items.every(i => str(i.id) && str(i.name) && cars.has(i.carId) && ['service', 'expiry'].includes(i.kind) && [i.miles, i.months, i.lead].every(n => Number.isInteger(n) && n >= 0) && (!i.due || validDate(i.due)) && (i.days == null || (Number.isInteger(i.days) && i.days >= 0)))
     && d.logs.every(l => str(l.id) && str(l.name) && cars.has(l.carId) && items.has(l.itemId) && validDate(l.date) && num(l.miles) && num(l.cost));
   if (!good) throw new Error('That backup is damaged, so nothing was changed.');
   return { version: d.version, cars: d.cars, items: d.items, logs: d.logs, ...(str(d.allName) ? { allName: d.allName.slice(0, 30) } : {}) };
 }
-if (typeof module !== 'undefined') module.exports = { iso, validDate, addDays, addMonths, daysBetween, STARTERS, dueInfo, reminderPlan, googleURL, makeICS, toCSV, readBackup, upgrade, addHome, HOME_STARTERS, isHome };
+if (typeof module !== 'undefined') module.exports = { iso, validDate, addDays, addMonths, daysBetween, STARTERS, dueInfo, reminderPlan, googleURL, makeICS, toCSV, readBackup, upgrade, addHome, HOME_STARTERS, isHome, hasMiles };
