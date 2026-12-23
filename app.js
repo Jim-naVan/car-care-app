@@ -87,14 +87,14 @@ function form(title, fields, save, { intro, saveLabel = 'Save', extra = [], more
     if (pic?.busy) { error.textContent = 'The picture is still being prepared. Try again in a moment.'; return; }
     const v = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()]));
     if (!pic?.fresh) { error.textContent = save(v, pic?.kept) || ''; return; }
-    const id = newId();
-    go.disabled = true;
+    // Once Save is tapped the entry is kept, even if the window is closed while the picture is stored.
+    const id = newId(), saving = on => { go.disabled = f.inert = on; go.textContent = on ? 'Saving…' : saveLabel; };
+    saving(true);
     try { await photoPut(id, pic.fresh); }
-    catch { go.disabled = false; error.textContent = 'The picture couldn’t be saved, so nothing was saved yet. Try again, or remove the picture.'; return; }
-    go.disabled = false;
-    if (!f.isConnected || !$('dialog').open) { photoDelete(id); return; } // closed while saving
+    catch { saving(false); if (!$('dialog').open) $('dialog').showModal(); error.textContent = 'The picture couldn’t be saved, so nothing was saved yet. Try again, or remove the picture.'; return; }
+    saving(false);
     const failed = save(v, id);
-    if (failed) { photoDelete(id); error.textContent = failed; }
+    if (failed) { photoDelete(id); error.textContent = failed; if (!$('dialog').open) $('dialog').showModal(); }
   };
   $('dialog').replaceChildren(f, ...more);
   $('dialog').oncancel = close ? null : e => e.preventDefault();
