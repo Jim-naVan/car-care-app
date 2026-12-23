@@ -107,7 +107,7 @@ function scheduleForm(item, car) {
     const id = item?.id || newId();
     if (!change(d => {
       const next = { name: v.name, kind, miles, months, days, lead, ...(kind === 'expiry' ? { due: v.due ?? '' } : {}) };
-      if (item) Object.assign(d.items.find(i => i.id === id), next); else d.items.push({ id, carId: car.id, ...next });
+      if (item) { Object.assign(d.items.find(i => i.id === id), next); for (const l of d.logs) if (l.itemId === id) l.name = v.name; } else d.items.push({ id, carId: car.id, ...next });
     })) return 'That could not be saved.';
     openItem(id);
   }, { extra: item ? [el('div', { className: 'row' }, button('Delete this task', () => {
@@ -183,7 +183,7 @@ function openItem(id) {
         button('Calendar file', () => tryShare(new File([makeICS(plan, item, `${id}-${info.due}`)], 'reminder.ics', { type: 'text/calendar' }), mark))),
       el('p', { className: 'muted', textContent: `Google Calendar reminds you on ${fmt(plan.first)}. The calendar file is for Apple Calendar, Samsung Calendar and similar apps.` }));
   }
-  box.push(el('div', { className: 'row' }, button('Edit schedule', () => scheduleForm(item, car)), button('Close', () => $('dialog').close())));
+  box.push(el('div', { className: 'row' }, button('Rename or edit', () => scheduleForm(item, car)), button('Close', () => $('dialog').close())));
   $('dialog').oncancel = null; $('dialog').replaceChildren(...box);
   if (!$('dialog').open) $('dialog').showModal();
   $('dialog').scrollTop = 0;
@@ -193,7 +193,7 @@ function firstForm(item, car) {
   const every = [item.miles && `${num(item.miles)} miles`, item.months && `${item.months} months`, item.days && `${item.days} days`].filter(Boolean).join(' or ');
   $('dialog').querySelector('h2').textContent = item.name;
   $('dialog').querySelector('h2').after(el('p', { className: 'muted', textContent: `When was this last done? A close guess is fine. It’s set to repeat every ${every}.` }));
-  $('dialog').querySelector('form').append(el('div', { className: 'row' }, button('Edit schedule', () => scheduleForm(item, car))));
+  $('dialog').querySelector('form').append(el('div', { className: 'row' }, button('Rename or edit', () => scheduleForm(item, car))));
 }
 
 function draw() {
@@ -213,7 +213,7 @@ function draw() {
   } else {
     $('car').replaceChildren(el('h1', { textContent: car.name }),
       isHome(car) ? '' : el('div', { className: 'odo' }, el('div', {}, el('b', { textContent: `${num(car.odo)} mi` }), el('div', { className: 'muted', textContent: `Updated ${fmt(car.odoDate)}` })), button('Update mileage', () => mileageForm(car))),
-      el('div', { className: 'row' }, button(isHome(car) ? 'Edit home' : 'Edit car', () => carForm(car))));
+      el('div', { className: 'row' }, button(isHome(car) ? 'Rename or delete' : 'Rename or edit', () => carForm(car))));
   }
   $('due').replaceChildren(...(set.length ? set.map(({ item, info }) => el('button', { type: 'button', className: 'item', onclick: () => openItem(item.id) },
     el('span', {}, el('b', { textContent: item.name }), !car && el('small', { textContent: owner(item.carId).name }), el('small', { textContent: describe(item, info) })),
