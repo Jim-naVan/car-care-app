@@ -75,9 +75,9 @@ function form(title, fields, save, { intro, saveLabel = 'Save', extra = [], more
   const inputs = {}, error = el('p', { className: 'error', role: 'alert' });
   const f = el('form', { noValidate: true }, el('h2', { textContent: title }), intro && el('p', { className: 'muted', textContent: intro }));
   for (const [key, label, attrs = {}] of fields) {
-    const { tag = 'input', options, ...rest } = attrs, input = el(tag, rest);
+    const { tag = 'input', options, half, ...rest } = attrs, input = el(tag, rest);
     if (options) { input.append(...options.map(([v, t]) => el('option', { value: v, textContent: t }))); input.value = rest.value; }
-    inputs[key] = input; f.append(el('label', {}, label, input));
+    inputs[key] = input; f.append(el('label', { className: half ? 'half' : '' }, label, input));
   }
   if (pic) f.append(pic.node);
   f.append(error, el('div', { className: 'row' }, close && button('Close', () => $('dialog').close()), go), ...extra);
@@ -157,19 +157,23 @@ function mileageForm(car) {
   });
 }
 function scheduleForm(item, car) {
-  const expiry = item?.kind === 'expiry';
+  const expiry = item?.kind === 'expiry', [every, unit] = item ? periodOf(item) : ['', 'months'];
   form(item ? `Edit ${item.name}` : 'Add a task', [
     ['name', 'Name', { value: item?.name || '', maxLength: 60 }],
     ...(item ? [] : [['kind', 'Type', { tag: 'select', value: 'service', options: [['service', 'Repeats on a schedule'], ['expiry', 'Expiration date']] }]]),
-    ...(expiry ? [['due', 'Expiration date', { type: 'date', value: item.due || '' }]] : !hasMiles(car) ? [] : [['miles', 'Every how many miles? (blank if none)', { ...NUM, value: item?.miles || '' }]]),
-    ['months', expiry ? 'Usually renewed every how many months?' : 'Every how many months? (blank if none)', { ...NUM, value: item?.months || '' }],
-    ...(expiry ? [] : [['days', 'Or every how many days? (for weekly or other short tasks)', { ...NUM, value: item?.days || '' }]]),
+    ...(expiry ? [['due', 'Expiration date', { type: 'date', value: item.due || '' }]] : []),
+    ['every', expiry ? 'Usually renewed every' : 'Repeats every', { ...NUM, half: true, value: every, placeholder: 'Number' }],
+    ['unit', 'Period', { tag: 'select', half: true, value: unit, options: (expiry ? ['months', 'years'] : ['days', 'weeks', 'months', 'years']).map(u => [u, u[0].toUpperCase() + u.slice(1)]) }],
+    ...(expiry || !hasMiles(car) ? [] : [['miles', 'Or every how many miles? (whichever comes first)', { ...NUM, value: item?.miles || '' }]]),
     ['lead', 'Remind me how many days before?', { ...NUM, value: item?.lead ?? 14 }],
   ], (v, photo) => {
-    const kind = item?.kind || v.kind, miles = kind === 'expiry' ? 0 : whole(v.miles ?? '') ?? 0, months = whole(v.months, 240) ?? 0, lead = whole(v.lead, 365) ?? 0, days = kind === 'expiry' ? 0 : whole(v.days ?? '', 3650) ?? 0;
+    const kind = item?.kind || v.kind, miles = kind === 'expiry' ? 0 : whole(v.miles ?? '') ?? 0, lead = whole(v.lead, 365) ?? 0, n = whole(v.every, 3650) ?? 0;
+    const { months, days } = toPeriod(n, v.unit);
     if (!v.name) return 'Enter a name.';
-    if ([miles, months, lead, days].some(isNaN)) return 'Use whole numbers, and up to 240 months.';
-    if (kind === 'service' && !miles && !months && !days) return 'Enter how often it repeats.';
+    if ([miles, lead, n].some(isNaN)) return 'Use whole numbers, such as 6.';
+    if (months > 240 || days > 7300) return 'The longest period is 20 years.';
+    if (kind === 'expiry' && days) return 'Choose months or years for something that expires.';
+    if (kind === 'service' && !miles && !n) return hasMiles(car) ? 'Enter how often it repeats, by time, miles or both.' : 'Enter how often it repeats.';
     if (v.due && !validDate(v.due)) return 'Enter a valid date.';
     const id = item?.id || newId();
     if (!change(d => {
@@ -238,6 +242,7 @@ function openItem(id) {
   if (info.state === 'unset' && !info.last) return item.kind === 'expiry' ? scheduleForm(item, car) : firstForm(item, car);
   const box = [el('h2', { textContent: item.name }), el('p', { className: 'muted', textContent: describe(item, info) })];
   if (info.last) box.push(el('p', { className: 'muted', textContent: `Last ${item.kind === 'expiry' ? 'renewed' : 'done'} ${fmt(info.last.date)}${info.last.miles != null ? ` at ${num(info.last.miles)} miles` : ''}` }));
+  if (item.kind !== 'expiry') box.push(el('p', { className: 'muted', textContent: `Repeats ${repeatText(item)}` }));
   if (item.photo) box.push(thumb(item.photo, `${car.name}: ${item.name}`));
   box.push(el('div', { className: 'row' }, button(item.kind === 'expiry' ? 'I renewed it' : 'I did this', () => logForm(item, car), 'primary')));
   if (info.due) {
@@ -251,17 +256,16 @@ function openItem(id) {
         button('Calendar file', () => tryShare(new File([makeICS(plan, item, `${id}-${info.due}`)], 'reminder.ics', { type: 'text/calendar' }), mark))),
       el('p', { className: 'muted', textContent: `Google Calendar reminds you on ${fmt(plan.first)}. The calendar file is for Apple Calendar, Samsung Calendar and similar apps.` }));
   }
-  box.push(el('div', { className: 'row' }, button('Rename or edit', () => scheduleForm(item, car)), button('Close', () => $('dialog').close())));
+  box.push(el('div', { className: 'row' }, button(item.kind === 'expiry' ? 'Change date or name' : 'Change schedule or name', () => scheduleForm(item, car)), button('Close', () => $('dialog').close())));
   $('dialog').oncancel = null; $('dialog').replaceChildren(...box);
   if (!$('dialog').open) $('dialog').showModal();
   $('dialog').scrollTop = 0;
 }
 function firstForm(item, car) {
   logForm(item, car);
-  const every = [item.miles && `${num(item.miles)} miles`, item.months && `${item.months} months`, item.days && `${item.days} days`].filter(Boolean).join(' or ');
   $('dialog').querySelector('h2').textContent = item.name;
-  $('dialog').querySelector('h2').after(el('p', { className: 'muted', textContent: `When was this last done? A close guess is fine. It’s set to repeat every ${every}.` }));
-  $('dialog').querySelector('form').append(el('div', { className: 'row' }, button('Rename or edit', () => scheduleForm(item, car))));
+  $('dialog').querySelector('h2').after(el('p', { className: 'muted', textContent: `When was this last done? A close guess is fine. It’s set to repeat ${repeatText(item)}.` }));
+  $('dialog').querySelector('form').append(el('div', { className: 'row' }, button('Change schedule or name', () => scheduleForm(item, car))));
 }
 
 // Everything overdue or due soon, in every category, most urgent first.

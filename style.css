@@ -29,3 +29,5 @@ label input,label textarea,label select{display:block;width:100%;min-width:0;min
 #viewer img{display:block;max-width:100%;max-height:62vh;margin:auto;border-radius:10px}#viewer p{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}#viewer button{width:100%}
 button:disabled{opacity:.5}
 .alert-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;border:0;border-radius:12px;padding:12px 14px;margin:4px 0 10px;font-weight:600;text-align:left}.alert-bar span:last-child{text-decoration:underline;white-space:nowrap}
+.half{display:inline-block;width:calc(50% - 5px);vertical-align:bottom}.half+.half{margin-left:10px}
+label select{padding-right:34px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23808680' stroke-width='2'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 13px center}

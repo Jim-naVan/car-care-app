@@ -36,7 +36,25 @@ function upgrade(d, newId) {
   return d;
 }
 // A task repeated every few days must not count as "due soon" the moment it is done.
-const leadOf = item => item.days ? Math.min(item.lead, Math.floor(item.days / 2)) : item.lead;
+const leadOf = item => {
+  const every = item.kind === 'service' ? Math.min(item.days || Infinity, item.months ? item.months * 30 : Infinity) : Infinity;
+  return Math.min(item.lead, Math.floor(every / 2));
+};
+// Repeat periods are stored as months or days, and shown as a number with the largest unit that fits.
+const UNITS = { days: ['days', 1], weeks: ['days', 7], months: ['months', 1], years: ['months', 12] };
+function periodOf(item) {
+  const { days = 0, months = 0 } = item;
+  if (days && (!months || days <= months * 30)) return days % 7 ? [days, 'days'] : [days / 7, 'weeks'];
+  if (months) return months % 12 ? [months, 'months'] : [months / 12, 'years'];
+  return ['', 'months'];
+}
+const toPeriod = (n, unit) => { const [key, size] = UNITS[unit]; return { months: 0, days: 0, [key]: (n || 0) * size }; };
+function repeatText(item) {
+  const [n, unit] = periodOf(item), parts = [];
+  if (n) parts.push(n === 1 ? unit.slice(0, -1) : `${n} ${unit}`);
+  if (item.miles) parts.push(`${item.miles.toLocaleString('en-US')} miles`);
+  return parts.length ? `every ${parts.join(' or ')}` : '';
+}
 
 const newest = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : (b.miles || 0) - (a.miles || 0);
 
@@ -107,4 +125,4 @@ function readBackup(text) {
   if (!good) throw new Error('That backup is damaged, so nothing was changed.');
   return { version: d.version, cars: d.cars, items: d.items, logs: d.logs, ...(str(d.allName) ? { allName: d.allName.slice(0, 30) } : {}) };
 }
-if (typeof module !== 'undefined') module.exports = { iso, validDate, addDays, addMonths, daysBetween, STARTERS, dueInfo, reminderPlan, googleURL, makeICS, toCSV, readBackup, upgrade, addHome, HOME_STARTERS, isHome, hasMiles };
+if (typeof module !== 'undefined') module.exports = { iso, validDate, addDays, addMonths, daysBetween, STARTERS, dueInfo, reminderPlan, googleURL, makeICS, toCSV, readBackup, upgrade, addHome, HOME_STARTERS, isHome, hasMiles, periodOf, toPeriod, repeatText };
