@@ -15,7 +15,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .item{display:flex;width:100%;justify-content:space-between;text-align:left;gap:10px;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0}
 .item:first-child{border-top:0}.item b{display:block;font-weight:600}.item small{color:var(--muted);font-size:14px;display:block}
 .tag{font-size:13px;font-weight:600;padding:4px 9px;border-radius:99px;white-space:nowrap}.overdue{color:var(--bad);background:var(--badbg)}.soon{color:var(--warn);background:var(--warnbg)}.ok{color:var(--ok);background:var(--okbg)}
-#unset{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}#unset button{font-size:15px}
+#unset{margin-bottom:12px}#unset label{margin:0}
 table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.3;table-layout:fixed}th{text-align:left;color:var(--muted);font-size:12px;padding:0 6px 6px 0}td{border-top:1px solid var(--line);padding:10px 6px 10px 0;vertical-align:top;overflow-wrap:anywhere}td small{display:block;color:var(--muted)}tbody tr{cursor:pointer}
 td button{all:unset;cursor:pointer}th:nth-child(1){width:20%}th:nth-child(2){width:38%}.miles th:nth-child(1){width:17%}.miles th:nth-child(2){width:27%}.miles th:nth-child(3){width:19%}
 .empty{color:var(--muted);margin:0;padding:8px 0}

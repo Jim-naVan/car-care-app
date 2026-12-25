@@ -307,6 +307,12 @@ $('alert').onclick = showAlert;
 const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
 const picker = el('select', { onchange: () => pickCar(picker.value) });
 $('cars').append(el('label', {}, 'Category', picker), button('+ Add', () => chooseNew(), 'add'));
+// Tasks that aren't set up yet. Choosing one opens it, then the list goes back to its first line.
+function taskPicker(items) {
+  const list = el('select', { onchange: () => { const id = list.value; list.value = ''; if (id) openItem(id); } },
+    el('option', { value: '', textContent: 'Choose a task…' }), ...items.map(i => el('option', { value: i.id, textContent: i.name })));
+  return el('label', {}, 'Task', list);
+}
 function drawPicker(list, chosen) {
   picker.replaceChildren(...[{ id: 'all', name: data.allName || 'All' }, ...list].map(x => el('option', { value: x.id, textContent: x.name })));
   picker.value = chosen;
@@ -339,7 +345,7 @@ function draw() {
     : [el('p', { className: 'empty', textContent: car ? 'Nothing here yet. Set up a task below.' : 'Nothing here yet.' })]));
   $('unset-card').hidden = !car;
   const unset = all.filter(x => x.info.state === 'unset');
-  $('unset').replaceChildren(...(unset.length ? unset.map(({ item }) => button(item.name, () => openItem(item.id))) : [el('p', { className: 'empty', textContent: car && !all.length ? 'No tasks yet. Add your first one below.' : 'Everything is set up.' })]));
+  $('unset').replaceChildren(...(unset.length ? [taskPicker(unset.map(x => x.item).sort(byName))] : [el('p', { className: 'empty', textContent: car && !all.length ? 'No tasks yet. Add your first one below.' : 'Everything is set up.' })]));
   const logs = data.logs.filter(l => !car || l.carId === car.id).sort(newest), miles = car && hasMiles(car);
   $('history').replaceChildren(logs.length ? el('table', { className: miles ? 'miles' : '' }, el('thead', {}, el('tr', {}, ...['Date', 'Task', ...(miles ? ['Miles'] : []), 'Cost and notes'].map(t => el('th', { scope: 'col', textContent: t })))),
     el('tbody', {}, ...logs.map(l => el('tr', { onclick: () => logForm(data.items.find(i => i.id === l.itemId), owner(l.carId), l) },
